@@ -608,3 +608,103 @@ def evaluer_sur_test(data: pd.DataFrame, horizon_min: int, clf, seuil: float, no
     print("PR-AUC :", round(average_precision_score(y_test, probas_test), 3))
     print("Matrice de confusion :\n", confusion_matrix(y_test, preds_test))
     print(classification_report(y_test, preds_test, digits=3, zero_division=0))
+
+
+evaluer_sur_test(
+    df,
+    horizon_min=30,
+    clf=RandomForestClassifier(n_estimators=300, max_depth=12, ccp_alpha=0, random_state=42),
+    seuil=0.35,
+    nom_modele="RandomForest",
+)
+evaluer_sur_test(
+    df,
+    horizon_min=60,
+    clf=HistGradientBoostingClassifier(max_iter=300, max_depth=14, l2_regularization=0.01, random_state=42),
+    seuil=0.35,
+    nom_modele="HistGradientBoosting",
+)
+
+def evaluer_baselines_sur_test(data: pd.DataFrame, horizon_min: int) -> pd.DataFrame:
+    """Évalue classe majoritaire et persistance sur le même jeu de test que evaluer_sur_test."""
+    d = preparer_cible(data, horizon_min)
+    y_all = d["cible"].astype(int)
+    masque_trainval = d["collected_at_paris"] < t2
+    masque_test = d["collected_at_paris"] >= t2
+
+    y_tv = y_all.loc[masque_trainval]
+    y_test = y_all.loc[masque_test]
+
+    # Classe majoritaire apprise sur train+val (sans fuite du test)
+    classe_maj = int(y_tv.mode().iloc[0])
+    preds_maj = pd.Series(classe_maj, index=y_test.index)
+
+    # Persistance : état courant (depart_impossible à t) reconduit à t + horizon_min
+    preds_pers = d.loc[masque_test, "depart_impossible"].astype(int)
+
+    lignes = []
+    for nom, preds in [
+        ("Classe majoritaire", preds_maj),
+        ("Persistance", preds_pers),
+    ]:
+        cm = confusion_matrix(y_test, preds, labels=[0, 1])
+        vn, fp, fn, vp = cm.ravel()
+        lignes.append({
+            "Horizon": f"{horizon_min} min",
+            "Modèle": nom,
+            "Support": len(y_test),
+            "Précision_1": round(precision_score(y_test, preds, pos_label=1, zero_division=0), 3),
+            "Rappel_1": round(recall_score(y_test, preds, pos_label=1, zero_division=0), 3),
+            "F1_1": round(f1_score(y_test, preds, pos_label=1, zero_division=0), 3),
+            "VN": int(vn),
+            "FP": int(fp),
+            "FN": int(fn),
+            "VP": int(vp),
+        })
+        print(f"\n=== TEST BASELINE — {nom} (horizon {horizon_min} min) ===")
+        print("Matrice de confusion :\n", cm)
+        print(classification_report(y_test, preds, digits=3, zero_division=0))
+
+    return pd.DataFrame(lignes)
+
+
+df_baselines_test = pd.concat(
+    [evaluer_baselines_sur_test(df, 30), evaluer_baselines_sur_test(df, 60)],
+    ignore_index=True,
+)
+print("\n=== Récapitulatif baselines sur TEST ===")
+print(df_baselines_test.to_string(index=False))
+
+
+table_60min_test=pd.DataFrame(
+    {
+        "Modèle horizon 60 min":pd.Series(["Classe majoritaire","Persistance","HistGradientBoosting"],dtype="string"),
+        "F1":np.array([0,0.657,0.678],dtype="float64"),
+        "Rappel":np.array([0,0.659,0.710],dtype="float64"),
+        "Précision":np.array([0,0.655,0.649],dtype="float64"),
+        "PR-AUC":np.array([0,0,0.741],dtype="float64"),
+        "VN":np.array([43397,41286,41065],dtype="float64"),
+        "FP":np.array([0,2111,2332],dtype="float64"),
+        "FN":np.array([6083,2075,1766],dtype="float64"),
+        "VP":np.array([0,4008,4317],dtype="float64"),
+        "Accuracy":np.array([0.877,0.915,0.917],dtype="float64")
+    }
+)
+
+table_30min_test=pd.DataFrame(
+    {
+        "Modèle horizon 30 min test":pd.Series(["Classe majoritaire","Persistance","RandomForest"],dtype="string"),
+        "F1":np.array([0,0.728,0.741],dtype="float64"),
+        "Rappel":np.array([0,0.729,0.784],dtype="float64"),
+        "Précision":np.array([0,0.727,0.703],dtype="float64"),
+        "PR-AUC":np.array([0,0,0.813],dtype="float64"),
+        "VN":np.array([43908,42222,41867],dtype="float64"),
+        "FP":np.array([0,1686,2041],dtype="float64"),
+        "FN":np.array([6152,1667,1330],dtype="float64"),
+        "VP":np.array([0,4485,4822],dtype="float64"),
+        "Accuracy":np.array([0.877,0.933,0.933],dtype="float64")
+    }
+)
+
+print(table_30min_test)
+print(table_60min_test)
