@@ -1,0 +1,13 @@
+# Données brutes 
+velib.csv.gz
+
+# Python
+__pycache__/
+*.pyc
+*.pkl
+.venv/
+venv/
+
+# Sorties
+figures/*.png
+!figures/.gitkeep
