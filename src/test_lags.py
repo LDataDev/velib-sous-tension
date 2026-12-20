@@ -15,8 +15,7 @@ Path("figures").mkdir(exist_ok=True)
 
 # Chargement du jeu avec features et découpage
 d = pd.read_pickle("d.pkl")
-features = ["bikes_available", "docks_available", "capacity", "bikes_ratio",
-            "hour", "weekday", "is_weekend"]
+features = ["bikes_available", "docks_available", "capacity", "bikes_ratio", "hour", "weekday", "is_weekend"]
 
 # Fonction de recherche du meilleur seuil (identique à modeles.py) 
 def best_seuil(y_true, proba, seuils=np.arange(0.05, 0.95, 0.05)):
@@ -82,6 +81,30 @@ d["bikes_lag3"] = d.groupby("station_code")["bikes_available"].shift(3)
 
 # On exclut les 3 premières lignes par station (NaN sur les lags) -> 240 lignes
 d_lag = d.dropna(subset=["bikes_lag1", "bikes_lag2", "bikes_lag3"]).reset_index(drop=True)
+
+from scipy.stats import mannwhitneyu, pointbiserialr, spearmanr
+
+lag_cols = ["bikes_lag1", "bikes_lag2", "bikes_lag3"]
+d_tr_l = d_lag.loc[m_train]
+
+for target in ["y_30", "y_60"]:
+    if target not in d_tr_l.columns:
+        continue
+    y_t = d_tr_l[target].astype(int)
+    rows = []
+    for col in lag_cols:
+        s = d_tr_l[col]
+        mask = s.notna() & y_t.notna()
+        r_pb, p_pb = pointbiserialr(y_t[mask], s[mask])
+        _, p_mw = mannwhitneyu(s[mask & (y_t == 1)], s[mask & (y_t == 0)])
+        rows.append({
+            "cible": target,
+            "variable": col,
+            "point_biserial": round(r_pb, 4),
+            "p_mw": p_mw,
+        })
+    print(f"\n--- Liaison lags vs {target} (train uniquement) ---")
+    print(pd.DataFrame(rows))
 
 m_train_l = d_lag["collected_at_utc"] < cut_train
 m_val_l   = (d_lag["collected_at_utc"] >= cut_train) & (d_lag["collected_at_utc"] < cut_val)

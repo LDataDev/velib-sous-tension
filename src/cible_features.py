@@ -2,6 +2,8 @@
 import pandas as pd
 import matplotlib.pyplot as plt
 from pathlib import Path
+import numpy as np
+from scipy.stats import chi2_contingency, mannwhitneyu, pointbiserialr, spearmanr
 
 Path("figures").mkdir(exist_ok=True)
 
@@ -44,6 +46,38 @@ cut_val   = t_min + 0.85 * span
 m_train = d["collected_at_utc"] < cut_train
 m_val   = (d["collected_at_utc"] >= cut_train) & (d["collected_at_utc"] < cut_val)
 m_test  = d["collected_at_utc"] >= cut_val
+
+
+
+d_train = d.loc[m_train].copy()
+y = d_train["y_30"].astype(int)
+
+
+num_cols = [c for c in ["bikes_available", "docks_available", "capacity", "bikes_ratio", "hour", "weekday"] if c in d_train.columns]
+rows_num = []
+for col in num_cols:
+    s = d_train[col]
+    mask = s.notna() & y.notna()
+    # rho, p_rho = spearmanr(s[mask], y[mask])
+    r_pb, p_pb = pointbiserialr(y[mask], s[mask])
+    u_stat, p_u = mannwhitneyu(s[mask & (y == 1)], s[mask & (y == 0)])
+    rows_num.append({"variable": col, "point_biserial": r_pb, "p_mw": p_u})
+print(pd.DataFrame(rows_num).sort_values("point_biserial", key=lambda x: x.abs(), ascending=False))
+
+
+cat_cols = [c for c in ["is_weekend", "is_installed", "is_returning", "commune"] if c in d_train.columns]
+rows_cat = []
+for col in cat_cols:
+    ct = pd.crosstab(d_train[col].astype(str), y)
+    if ct.shape[0] > 1 and ct.shape[1] > 1:
+        chi2, p, dof, _ = chi2_contingency(ct)
+        n = ct.to_numpy().sum()
+        k = min(ct.shape) - 1
+        cramers_v = np.sqrt(chi2 / (n * k)) if n * k > 0 else np.nan
+        rows_cat.append({"variable": col, "n_modalites": ct.shape[0], "cramers_v": cramers_v, "p_chi2": p})
+print(pd.DataFrame(rows_cat).sort_values("cramers_v", ascending=False))
+
+
 
 print("bornes :", t_min, "|", cut_train, "|", cut_val, "|", t_max)
 print("tailles :", m_train.sum(), m_val.sum(), m_test.sum())
